@@ -14,9 +14,7 @@ use log::{debug, warn};
 use strum::{Display, EnumString};
 
 use crate::{
-    app::{ensure_db, DATE_FORMAT, DB},
-    models::{Person, Photo},
-    schema::{people, photos},
+    app::{DATE_FORMAT, DB, ensure_db}, models::{Person, Photo}, schema::{people, photos}, tags::validate_tags,
 };
 
 #[derive(PartialEq)]
@@ -72,6 +70,7 @@ enum HasTerm {
     Location,
     People,
     Tags,
+    Error,
 }
 
 #[derive(Display, EnumString, PartialEq)]
@@ -140,6 +139,7 @@ fn parse_term(term: &str) -> Result<(SearchTerm, bool)> {
             "LOCATION" => Ok((SearchTerm::Has(HasTerm::Location), negated)),
             "PEOPLE" => Ok((SearchTerm::Has(HasTerm::People), negated)),
             "TAGS" => Ok((SearchTerm::Has(HasTerm::Tags), negated)),
+            "ERROR" => Ok((SearchTerm::Has(HasTerm::Error), negated)),
             s => Err(anyhow!("Unknown HAS: qualifier: {s}")),
         }
     } else if up.starts_with("NAME:") {
@@ -307,7 +307,10 @@ pub async fn search_photos(query: &Vec<String>, sort: Sort) -> Result<Vec<Photo>
                     } else {
                         statement = statement.filter(photos::tags.is_not_null());
                     }
-                }
+                },
+                HasTerm::Error => {
+                    // Will be handled in the second filter step
+                },
             },
             SearchTerm::Name(name) => {
                 if negated {
@@ -394,6 +397,18 @@ pub async fn search_photos(query: &Vec<String>, sort: Sort) -> Result<Vec<Photo>
 
     let mut encountered_groups = HashSet::<String>::new();
 
+    let needs_error_check = unmet_terms
+        .iter()
+        .any(|term| matches!(term.0, SearchTerm::Has(HasTerm::Error)));
+
+    let mut has_error = HashMap::<String, bool>::new();
+    if needs_error_check {
+        for photo in &photo_records {
+            let is_valid = validate_tags(&photo.tags()).await?.is_valid;
+            has_error.insert(photo.name.clone(), !is_valid);
+        }
+    }
+
     let mut results = photo_records
         .into_iter()
         .filter(|photo| {
@@ -450,6 +465,21 @@ pub async fn search_photos(query: &Vec<String>, sort: Sort) -> Result<Vec<Photo>
                             }) ^ negated
                         }
                         SearchTerm::Tag(tag) => photo_tags.contains(tag) ^ negated,
+                        SearchTerm::Has(h) => {
+                            match h {
+                                HasTerm::Error => {
+                                    has_error
+                                        .get(&photo.name)
+                                        .copied()
+                                        .unwrap_or(false)
+                                        ^ negated
+                                },
+                                _ => {
+                                    // Other variants were handled in the previous step
+                                    true
+                                }
+                            }
+                        }
                         _ => {
                             warn!("Unexpected term: {}", term.0);
                             true

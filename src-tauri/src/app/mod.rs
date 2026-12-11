@@ -27,11 +27,11 @@ use tokio::{fs, sync::Mutex as AsyncMutex};
 use walkdir::WalkDir;
 
 use crate::{
-    models::{Layer, Person, Photo, Place, Tag},
+    models::{Layer, Person, Photo, Place, Shape, Tag},
     people::{PEOPLE, PEOPLE_COUNTS, PHOTOGRAPHER_COUNTS},
     photos::{get_asset_path, PHOTOS, RAW, VALIDATION_CACHE, VIDEO},
-    places::{LAYERS, LAYER_COUNTS, PLACES, PLACE_COUNTS},
-    schema::{layers, people, photos, places, tags},
+    places::{LAYERS, LAYER_COUNTS, PLACES, PLACE_COUNTS, SHAPES},
+    schema::{layers, people, photos, places, shapes, tags},
     tags::{validate_tags, TAGS, TAG_COUNTS},
     MIGRATIONS,
 };
@@ -576,6 +576,7 @@ pub async fn initialize(path: &String, app_dir: &Path) -> Result<LoadedPhotos> {
 
     let layers_data = layers::table.load::<Layer>(&mut conn).await?;
     let places_data = places::table.load::<Place>(&mut conn).await?;
+    let shapes_data = shapes::table.load::<Shape>(&mut conn).await?;
     let tags_data = tags::table.load::<Tag>(&mut conn).await?;
     let people_data = people::table.load::<Person>(&mut conn).await?;
 
@@ -594,21 +595,23 @@ pub async fn initialize(path: &String, app_dir: &Path) -> Result<LoadedPhotos> {
     let mut tags = TAGS.lock().await;
     let mut people = PEOPLE.lock().await;
     let loaded_photos = PHOTOS.lock().await;
+    let mut shapes = SHAPES.lock().await;
     let mut layer_counts = LAYER_COUNTS.lock().unwrap();
     let mut place_counts = PLACE_COUNTS.lock().unwrap();
     let mut tag_counts = TAG_COUNTS.lock().unwrap();
     let mut people_counts = PEOPLE_COUNTS.lock().unwrap();
     let mut photographer_counts = PHOTOGRAPHER_COUNTS.lock().unwrap();
 
-    *layers = HashMap::<String, Layer>::new();
-    *places = HashMap::<String, Place>::new();
-    *tags = HashMap::<String, Tag>::new();
-    *people = HashMap::<String, Person>::new();
-    *layer_counts = HashMap::<String, usize>::new();
-    *place_counts = HashMap::<String, usize>::new();
-    *tag_counts = HashMap::<String, usize>::new();
-    *people_counts = HashMap::<String, usize>::new();
-    *photographer_counts = HashMap::<String, usize>::new();
+    *layers = HashMap::new();
+    *places = HashMap::new();
+    *tags = HashMap::new();
+    *people = HashMap::new();
+    *layer_counts = HashMap::new();
+    *place_counts = HashMap::new();
+    *tag_counts = HashMap::new();
+    *people_counts = HashMap::new();
+    *photographer_counts = HashMap::new();
+    *shapes = HashMap::new();
 
     for layer in layers_data {
         layer_counts.insert(layer.id.clone(), 0);
@@ -621,6 +624,10 @@ pub async fn initialize(path: &String, app_dir: &Path) -> Result<LoadedPhotos> {
             *layer_counts.get_mut(&place.layer).unwrap() += 1;
         }
         places.insert(place.id.clone(), place);
+    }
+
+    for shape in shapes_data {
+        shapes.insert(shape.id.clone(), shape);
     }
 
     for tag in tags_data {

@@ -211,8 +211,10 @@ impl Photo {
 
         let count = targets.len();
         for person in &existing_people {
-            if !value.contains(person) && people_counts.contains_key(person) {
-                *people_counts.get_mut(person).unwrap() -= count;
+            if !value.contains(person) {
+                if let Some(c) = people_counts.get_mut(person) {
+                    *c = c.saturating_sub(count);
+                }
             }
         }
         for person in value {
@@ -247,8 +249,8 @@ impl Photo {
 
         let count = targets.len();
         if let Some(existing_place) = existing_place {
-            if place_counts.contains_key(&existing_place) {
-                *place_counts.get_mut(&existing_place).unwrap() -= count;
+            if let Some(c) = place_counts.get_mut(&existing_place) {
+                *c = c.saturating_sub(count);
             }
         }
         if value.is_some() {
@@ -367,8 +369,10 @@ impl Photo {
 
             let count = targets.len();
             for person in &existing_people {
-                if !people_vec.contains(person) && people_counts.contains_key(person) {
-                    *people_counts.get_mut(person).unwrap() -= count;
+                if !people_vec.contains(person) {
+                    if let Some(c) = people_counts.get_mut(person) {
+                        *c = c.saturating_sub(count);
+                    }
                 }
             }
             for person in &people_vec {
@@ -381,8 +385,8 @@ impl Photo {
                 }
             }
             if let Some(existing_place) = &existing_place {
-                if place_counts.contains_key(existing_place) {
-                    *place_counts.get_mut(existing_place).unwrap() -= count;
+                if let Some(c) = place_counts.get_mut(existing_place) {
+                    *c = c.saturating_sub(count);
                 }
             }
             if let Some(collected_location) = collected_location {
@@ -393,8 +397,10 @@ impl Photo {
                 }
             }
             for tag in &existing_tags {
-                if !tags_vec.contains(tag) && tag_counts.contains_key(tag) {
-                    *tag_counts.get_mut(tag).unwrap() -= count;
+                if !tags_vec.contains(tag) {
+                    if let Some(c) = tag_counts.get_mut(tag) {
+                        *c = c.saturating_sub(count);
+                    }
                 }
             }
             for tag in &tags_vec {
@@ -473,15 +479,14 @@ impl Photo {
             target.tags = joined.clone();
         }
 
-        // Update validation cache after DB operations
-        let mut validation_cache = VALIDATION_CACHE.lock().unwrap();
-        for target in &targets {
-            if validation_cache.get(&target.name).is_none() {
+        // Update validation cache after DB operations. Scoped so the guard is
+        // released before any further work that could panic and poison it.
+        {
+            let mut validation_cache = VALIDATION_CACHE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for target in &targets {
                 validation_cache.insert(target.name.clone(), validation.clone());
-            } else {
-                let vc = validation_cache.get_mut(&target.name).unwrap();
-                vc.is_valid = validation.is_valid;
-                vc.message = validation.message.clone();
             }
         }
 
@@ -494,8 +499,10 @@ impl Photo {
         let mut tag_counts = TAG_COUNTS.lock().unwrap();
         let count = targets.len();
         for tag in &existing_tags {
-            if !value.contains(tag) && tag_counts.contains_key(tag) {
-                *tag_counts.get_mut(tag).unwrap() -= count;
+            if !value.contains(tag) {
+                if let Some(c) = tag_counts.get_mut(tag) {
+                    *c = c.saturating_sub(count);
+                }
             }
         }
         for tag in value {
